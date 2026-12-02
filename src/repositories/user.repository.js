@@ -38,7 +38,7 @@ export const userRepository = {
         const sql = `
             SELECT id,full_name, email, role, created_at
             FROM users ORDER BY id DESC 
-            LIMIT ? OFFSET?
+            LIMIT ? OFFSET ?
         `;
         const [rows] = await connection.query(sql, [Number(limit), Number(offset)]);
         return rows;

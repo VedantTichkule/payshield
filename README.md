@@ -5,7 +5,7 @@ PayShield is a backend financial transaction engine built with **Node.js, Expres
 
 ---
 
-## 📌 Current Project Status: Day 3 Milestone
+## 📌 Current Project Status: Day 4 Milestone
 
 This repository is built and maintained daily. Here is what has been architected and implemented so far:
 
@@ -34,6 +34,13 @@ This repository is built and maintained daily. Here is what has been architected
 - **Idempotent Database Seeding:** Created `seed.js` with `"seed": "node src/config/seed.js"` to bootstrap foundational platform system accounts (`PLATFORM_CASH_ASSET`, `PLATFORM_FEE_REVENUE`) without duplicating on repeated runs.
 - **Data Layer Verification:** Validated end-to-end CRUD operations, parameter binding, and connection pool behavior with live MySQL tests.
 
+### ✅ Day 4: Authentication, Refresh Token Rotation & RBAC Security
+- **Password Security:** Implemented salted password hashing with `bcrypt` (12 salt rounds), generic login error messages (anti-enumeration), and forced `CUSTOMER` role assignment on signup (anti-mass-assignment).
+- **Dual-Token Architecture:** Short-lived JWT Access Tokens (`15m` via `Authorization: Bearer`) paired with `httpOnly`, `SameSite=Strict` Refresh Tokens (`7d`).
+- **Atomic Refresh Token Rotation & Reuse Detection:** Created `002_refresh_tokens.sql` storing SHA-256 token hashes; `/api/auth/refresh` atomically revokes the used token and issues a new one inside a MySQL transaction, revoking all user sessions if token reuse is detected.
+- **RBAC & Error Handling:** Built `authenticate` and `authorizeRoles(...roles)` middlewares (`401` vs `403`) plus centralized Express 5 `errorHandler` and `AppError`.
+- **Auth Endpoints:** Implemented and verified `/api/auth/register`, `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/me`, and `/api/auth/audit-check`.
+
 ---
 
 ## 🛠️ Current Tech Stack
@@ -41,7 +48,7 @@ This repository is built and maintained daily. Here is what has been architected
 - **Framework:** Express.js
 - **Database:** MySQL 8.0 (InnoDB engine, strict foreign key constraints)
 - **Database Driver:** `mysql2/promise` with connection pooling
-- **Security:** `helmet`, `cors`, `dotenv`
+- **Security:** `bcrypt`, `jsonwebtoken`, `cookie-parser`, `helmet`, `cors`, `dotenv`
 - **Version Control:** Git & GitHub
 
 ---
@@ -71,10 +78,8 @@ npm run dev
 
 ---
 
-## 🔜 Next Milestone: Day 4
-- **Authentication Service:** Password hashing with `bcrypt` (salt rounds, rainbow table protection).
-- **Session & Identity Tokens:** Generating JWT access and refresh tokens.
-- **Auth Routes & Controllers:** Building `/api/auth/register` and `/api/auth/login` endpoints.
+## 🔜 Next Milestone: Day 5
+- **Double-Entry Ledger Core:** Chart of accounts (`Asset`, `Liability`, `Equity`, `Revenue`, `Expense`), journal entries, and strict balanced debit-credit enforcement ($\sum \text{Debits} \equiv \sum \text{Credits}$).
 
 ---
 

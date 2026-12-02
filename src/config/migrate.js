@@ -3,23 +3,45 @@ import path from 'path';
 import pool from './db.js';
 
 const currentDir = import.meta.dirname;
-async function runMigrations() {
-    console.log("stating database migration");
 
-    const migrationFilePath = path.join(currentDir, '../migrations/001_initial_schema.sql');
+async function runMigrations() {
+    console.log('Starting database migrations...');
+
+    const migrationsDir = path.join(currentDir, '../migrations');
+    let connection;
+
     try {
-        const sql = fs.readFileSync(migrationFilePath, 'utf8');
-        const connection = await pool.getConnection();
-        const statements = sql.split(';').map(stmt => stmt.trim()).filter(stmt => stmt.length > 0);
-        for (const statement of statements) {
-            await connection.query(statement);
+        connection = await pool.getConnection();
+
+        const migrationFiles = fs
+            .readdirSync(migrationsDir)
+            .filter((file) => file.endsWith('.sql'))
+            .sort();
+
+        for (const file of migrationFiles) {
+            console.log(`Running migration: ${file}`);
+            const filePath = path.join(migrationsDir, file);
+            const sql = fs.readFileSync(filePath, 'utf8');
+
+            const statements = sql
+                .split(';')
+                .map((stmt) => stmt.trim())
+                .filter((stmt) => stmt.length > 0);
+
+            for (const statement of statements) {
+                await connection.query(statement);
+            }
         }
-        connection.release();
-        console.log("database migrations executed successfully all tables created.");;
+
+        console.log('All database migrations executed successfully.');
         process.exit(0);
     } catch (error) {
-        console.error("migration failed:", error.message);
+        console.error('Migration failed:', error.message);
         process.exit(1);
+    } finally {
+        if (connection) {
+            connection.release();
+        }
     }
 }
 
