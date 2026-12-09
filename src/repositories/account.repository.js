@@ -53,6 +53,20 @@ export const accountRepository = {
         `;
         const [rows] = await connection.query(sql);
         return rows;
+    },
+
+    async findByIds(ids, connection = pool) {
+        if (!ids || ids.length === 0) {
+            return [];
+        }
+        const uniqueIds = [...new Set(ids.map(Number))];
+        const sql = `
+        SELECT id, wallet_id, account_number, name, type, created_at
+        FROM accounts
+        WHERE id IN (?)
+        `;
+        const [rows] = await connection.query(sql, [uniqueIds]);
+        return rows;
     }
 
 };

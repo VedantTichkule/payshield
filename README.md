@@ -5,7 +5,7 @@ PayShield is a backend financial transaction engine built with **Node.js, Expres
 
 ---
 
-## 📌 Current Project Status: Day 4 Milestone
+## 📌 Current Project Status: Day 5 Milestone
 
 This repository is built and maintained daily. Here is what has been architected and implemented so far:
 
@@ -40,6 +40,12 @@ This repository is built and maintained daily. Here is what has been architected
 - **Atomic Refresh Token Rotation & Reuse Detection:** Created `002_refresh_tokens.sql` storing SHA-256 token hashes; `/api/auth/refresh` atomically revokes the used token and issues a new one inside a MySQL transaction, revoking all user sessions if token reuse is detected.
 - **RBAC & Error Handling:** Built `authenticate` and `authorizeRoles(...roles)` middlewares (`401` vs `403`) plus centralized Express 5 `errorHandler` and `AppError`.
 - **Auth Endpoints:** Implemented and verified `/api/auth/register`, `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/me`, and `/api/auth/audit-check`.
+
+### ✅ Day 5: Double-Entry Ledger Core
+- **Database Engine Hardening & Idempotent Migrations:** Upgraded `migrate.js` with `schema_migrations` tracking and multi-statement trigger support, and applied `003_ledger_constraints.sql` adding `CHECK (amount > 0)`, unique `(user_id, currency)` wallet constraint, composite ledger indexes, and append-only `BEFORE UPDATE` / `BEFORE DELETE` immutability triggers.
+- **Exact Scaled Integer Money Math:** Built `src/utils/money.js` using exact `BigInt` scaled units ($10^4$) for `DECIMAL(18,4)` to eliminate IEEE-754 floating-point drift (`0.1 + 0.2 === 0.3000`).
+- **Ledger Repositories & Service Engine:** Added `wallet.repository.js`, `transaction.repository.js`, `ledgerEntry.repository.js`, `accountRepository.findByIds`, and `ledger.service.js` enforcing normal-balance accounting (`Asset`/`Expense` vs `Liability`/`Equity`/`Revenue`), paired wallet-to-`Liability` account creation, atomic journal posting, and IDOR ownership guards.
+- **Ledger API & Trial Balance Audit:** Exposed `/api/ledger/wallets`, `/api/ledger/accounts/system`, `/api/ledger/accounts/:accountId/balance`, `/api/ledger/journal-entries`, `/api/ledger/transactions/:referenceId`, and `/api/ledger/trial-balance` confirming $\sum \text{Debits} \equiv \sum \text{Credits}$.
 
 ---
 
@@ -78,8 +84,8 @@ npm run dev
 
 ---
 
-## 🔜 Next Milestone: Day 5
-- **Double-Entry Ledger Core:** Chart of accounts (`Asset`, `Liability`, `Equity`, `Revenue`, `Expense`), journal entries, and strict balanced debit-credit enforcement ($\sum \text{Debits} \equiv \sum \text{Credits}$).
+## 🔜 Next Milestone: Day 6
+- **Concurrency & Locking Engine:** Peer-to-peer transfer API, race-condition mitigation using MySQL pessimistic locking (`SELECT ... FOR UPDATE`), deterministic lock ordering, and atomic rollbacks.
 
 ---
 
