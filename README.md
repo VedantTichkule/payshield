@@ -5,7 +5,7 @@ PayShield is a backend financial transaction engine built with **Node.js, Expres
 
 ---
 
-## 📌 Current Project Status: Day 5 Milestone
+## 📌 Current Project Status: Day 10 Milestone
 
 This repository is built and maintained daily. Here is what has been architected and implemented so far:
 
@@ -47,6 +47,32 @@ This repository is built and maintained daily. Here is what has been architected
 - **Ledger Repositories & Service Engine:** Added `wallet.repository.js`, `transaction.repository.js`, `ledgerEntry.repository.js`, `accountRepository.findByIds`, and `ledger.service.js` enforcing normal-balance accounting (`Asset`/`Expense` vs `Liability`/`Equity`/`Revenue`), paired wallet-to-`Liability` account creation, atomic journal posting, and IDOR ownership guards.
 - **Ledger API & Trial Balance Audit:** Exposed `/api/ledger/wallets`, `/api/ledger/accounts/system`, `/api/ledger/accounts/:accountId/balance`, `/api/ledger/journal-entries`, `/api/ledger/transactions/:referenceId`, and `/api/ledger/trial-balance` confirming $\sum \text{Debits} \equiv \sum \text{Credits}$.
 
+### ✅ Day 6: Concurrency & Locking Engine
+- **Peer-to-Peer Transfer API (`POST /api/transfers`):** Built `transfer.service.js`, `transfer.controller.js`, and `transfer.routes.js` enforcing wallet ownership, active wallet status, matching currency, and strictly positive transfers.
+- **Pessimistic Locking (`SELECT ... FOR UPDATE`) & Two-Phase Locking (2PL):** Added `walletRepository.findByIdsForUpdate` and `accountRepository.findByWalletIdsForUpdate` acquiring exclusive row locks in deterministic ascending ID order (`ORDER BY id ASC`) to prevent AB-BA deadlocks.
+- **Snapshot-Safe Isolation & Rollbacks:** Scoped transactions to `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` so locked balance checks always read the latest committed `ledger_entries` without stale MVCC snapshots, rolling back cleanly on any failure or insufficient balance.
+- **Concurrency Verification:** Stress-tested 25 simultaneous `$10` debits against an `$80` balance (8 succeeded, 17 failed, zero overdraft) and 20 simultaneous bidirectional A↔B transfers (zero deadlocks).
+
+### ✅ Day 7: Atomic Idempotency Layer
+- **Idempotency Schema (`004_idempotency_keys.sql`):** Created `idempotency_keys` with scoped uniqueness `(user_id, method, path, idempotency_key)`, canonical SHA-256 `request_hash`, lifecycle `status` (`processing` | `completed` | `failed`), cached `JSON` response, and TTL expiry.
+- **Atomic Request Locking & Replay Middleware:** Built `idempotency.repository.js` and `idempotency.middleware.js` handling `ER_DUP_ENTRY` lock contention (`409 Conflict` with `Retry-After: 1` when in-flight), canonical JSON payload mismatch rejection (`422`), exact cached response replay (`X-Idempotency-Replayed: true`), and `5xx` retry unlocking.
+- **Endpoint Protection:** Enforced mandatory `Idempotency-Key` on `POST /api/transfers` and optional `Idempotency-Key` support on `POST /api/ledger/journal-entries`.
+
+### ✅ Day 8: Wallet Top-Up & HMAC Webhook Flow
+- **Top-Up Intents & Webhook Event Schema (`005_wallet_topups_and_webhooks.sql`):** Added `topup_intents` (`pending` $\rightarrow$ `succeeded` | `failed`) and `webhook_events` (`UNIQUE event_id`) tables.
+- **HMAC SHA-256 & Replay Defense:** Preserved raw request buffers (`req.rawBody`) in `app.js` and implemented constant-time `crypto.timingSafeEqual` verification plus timestamp tolerance windows in `webhookSignature.js`.
+- **Two-Step Top-Up Settlement:** Exposed `POST /api/wallets/topup`, `GET /api/wallets/topups`, `GET /api/wallets/topups/:referenceId`, and `POST /api/webhooks/payment-gateway` debiting `PLATFORM_CASH_ASSET` and crediting the customer's `Liability` wallet only upon signed `payment.succeeded` confirmation, with atomic event deduplication.
+
+### ✅ Day 9: Analytics & Advanced SQL
+- **Composite B-Tree Indexes (`006_analytics_indexes.sql`):** Added `(status, posted_at, id)` on `transactions` and `(account_id, transaction_id, id)` on `ledger_entries`, verified via `EXPLAIN` (`ref` / `eq_ref` index lookups).
+- **CTEs & SQL Window Functions (`analytics.repository.js` & `analytics.service.js`):** Built `GET /api/analytics/accounts/:accountId/statement` computing true cumulative `running_balance` via `SUM(signed_amount) OVER (ORDER BY posted_at ASC, entry_id ASC)` alongside `openingBalance`, `periodDebits`, `periodCredits`, and `closingBalance`.
+- **Daily Cashflow & Platform Reporting:** Added `GET /api/analytics/accounts/:accountId/daily-summary` (daily cumulative EOD balance window function) and `GET /api/analytics/platform-summary` (`ADMIN` / `AUDITOR`).
+
+### ✅ Day 10: Automated Testing Pyramid & 50-Concurrent Stress Test
+- **Unit & Mocked-DB Tests (`npm test`):** Added 14 fast tests across `money.test.js`, `webhookSignature.test.js`, `ledgerService.mock.test.js`, and `transferService.mock.test.js` using Node's native `node:test` and `mock.method` to isolate accounting math, lock ordering, and rollback verification without database overhead.
+- **End-to-End Integration Suite (`npm run test:integration`):** Automated Day 8 & Day 9 live HTTP + MySQL verification (`day8_day9.test.js`).
+- **50-Concurrent Debit Stress Test (`npm run test:stress`):** Fired 50 simultaneous `$10.00` transfers against a `$200.00` wallet balance in `concurrency50.stress.js` — exactly 20 succeeded, 30 rejected for insufficient balance, zero deadlocks, zero overdraft, and balanced trial balance.
+
 ---
 
 ## 🛠️ Current Tech Stack
@@ -72,20 +98,25 @@ npm install
 # 3. Setup environment variables
 cp .env.example .env
 
-# 4. Run database migrations (creates all 5 tables in MySQL)
+# 4. Run database migrations (creates all tables, triggers, and indexes in MySQL)
 npm run migrate
 
 # 5. Seed platform system accounts
 npm run seed
 
-# 6. Start development server
+# 6. Run unit, integration, and 50-concurrent stress tests
+npm test
+npm run test:integration
+npm run test:stress
+
+# 7. Start development server
 npm run dev
 ```
 
 ---
 
-## 🔜 Next Milestone: Day 6
-- **Concurrency & Locking Engine:** Peer-to-peer transfer API, race-condition mitigation using MySQL pessimistic locking (`SELECT ... FOR UPDATE`), deterministic lock ordering, and atomic rollbacks.
+## 🔜 Next Milestone: Day 11
+- **Frontend Client (UI/UX):** Responsive PayShield dashboard displaying wallet balances, P2P transfer modal, statement viewer, and idempotency replay visualizer.
 
 ---
 

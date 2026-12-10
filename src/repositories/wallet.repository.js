@@ -44,6 +44,22 @@ const WalletRepository = {
         `;
         const [rows] = await connection.query(sql, [userId, currency]);
         return rows[0] || null;
+    },
+
+    async findByIdsForUpdate(ids, connection = pool) {
+        if (!ids || ids.length === 0) {
+            return [];
+        }
+        const uniqueSortedIds = [...new Set(ids.map(Number))].sort((a, b) => a - b);
+        const sql = `
+            SELECT id, user_id, currency, status, created_at, updated_at
+            FROM wallets
+            WHERE id IN (?)
+            ORDER BY id ASC
+            FOR UPDATE
+        `;
+        const [rows] = await connection.query(sql, [uniqueSortedIds]);
+        return rows;
     }
 
 };

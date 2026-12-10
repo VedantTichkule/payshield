@@ -67,6 +67,38 @@ export const accountRepository = {
         `;
         const [rows] = await connection.query(sql, [uniqueIds]);
         return rows;
+    },
+
+    async findByWalletIdsForUpdate(walletIds, connection = pool) {
+        if (!walletIds || walletIds.length === 0) {
+            return [];
+        }
+        const uniqueSortedWalletIds = [...new Set(walletIds.map(Number))].sort((a, b) => a - b);
+        const sql = `
+            SELECT id, wallet_id, account_number, name, type, created_at
+            FROM accounts
+            WHERE wallet_id IN (?)
+            ORDER BY id ASC
+            FOR UPDATE
+        `;
+        const [rows] = await connection.query(sql, [uniqueSortedWalletIds]);
+        return rows;
+    },
+
+    async findByIdsForUpdate(ids, connection = pool) {
+        if (!ids || ids.length === 0) {
+            return [];
+        }
+        const uniqueSortedIds = [...new Set(ids.map(Number))].sort((a, b) => a - b);
+        const sql = `
+            SELECT id, wallet_id, account_number, name, type, created_at
+            FROM accounts
+            WHERE id IN (?)
+            ORDER BY id ASC
+            FOR UPDATE
+        `;
+        const [rows] = await connection.query(sql, [uniqueSortedIds]);
+        return rows;
     }
 
 };

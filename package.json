@@ -4,7 +4,9 @@
   "main": "server.js",
   "scripts": {
     "dev": "node --watch server.js",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/unit/*.test.js",
+    "test:integration": "node --test tests/integration/*.test.js",
+    "test:stress": "node tests/stress/concurrency50.stress.js",
     "migrate": "node src/config/migrate.js",
     "seed": "node src/config/seed.js"
   },
@@ -28,6 +30,10 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.12.1",
-    "mysql2": "^3.24.6"
+    "mysql2": "^3.24.6",
+    "winston": "^3.19.0"
+  },
+  "devDependencies": {
+    "eslint": "^10.16.0"
   }
 }

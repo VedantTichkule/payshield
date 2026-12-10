@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import ledgerController from '../controllers/ledger.controller.js';
 import { authenticate, authorizeRoles } from '../middleware/auth.middleware.js';
+import { idempotencyMiddleware } from '../middleware/idempotency.middleware.js';
 
 const router = Router();
 
@@ -18,7 +19,12 @@ router.get('/trial-balance', authorizeRoles('ADMIN', 'AUDITOR'), ledgerControlle
 router.get('/accounts/:accountId/balance', ledgerController.getAccountBalance);
 router.get('/transactions/:referenceId', ledgerController.getJournalEntry);
 
-// Core double-entry journal posting (Admin only)
-router.post('/journal-entries', authorizeRoles('ADMIN'), ledgerController.postJournalEntry);
+// Core double-entry journal posting (Admin only; supports optional Idempotency-Key)
+router.post(
+    '/journal-entries',
+    authorizeRoles('ADMIN'),
+    idempotencyMiddleware({ required: false }),
+    ledgerController.postJournalEntry
+);
 
 export default router;
