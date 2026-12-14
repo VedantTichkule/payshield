@@ -5,7 +5,7 @@ PayShield is a backend financial transaction engine built with **Node.js, Expres
 
 ---
 
-## 📌 Current Project Status: Day 10 Milestone
+## 📌 Current Project Status: Day 11 Milestone
 
 This repository is built and maintained daily. Here is what has been architected and implemented so far:
 
@@ -73,6 +73,12 @@ This repository is built and maintained daily. Here is what has been architected
 - **End-to-End Integration Suite (`npm run test:integration`):** Automated Day 8 & Day 9 live HTTP + MySQL verification (`day8_day9.test.js`).
 - **50-Concurrent Debit Stress Test (`npm run test:stress`):** Fired 50 simultaneous `$10.00` transfers against a `$200.00` wallet balance in `concurrency50.stress.js` — exactly 20 succeeded, 30 rejected for insufficient balance, zero deadlocks, zero overdraft, and balanced trial balance.
 
+### ✅ Day 11: Frontend Client (React + Vite UI/UX)
+- **Single-Flight JWT Refresh & In-Memory Auth (`client/src/api/client.js`, `AuthContext.jsx`):** Implemented Axios interceptors with `withCredentials: true`, in-memory access token isolation, and deduplicated `/api/auth/refresh` recovery safe under React 19 `StrictMode`.
+- **Dashboard & Two-Step Top-Up (`DashboardPage.jsx`, `TopupModal.jsx`):** Added multi-currency wallet creation (`USD`, `EUR`, `INR`, `GBP`), derived ledger balance cards, idempotent top-up intent creation, and a sandbox webhook settlement simulator (`payment.succeeded` / `payment.failed` + duplicate test).
+- **Transfer Modal & Live Idempotency Visualizer (`TransferModal.jsx`):** Added recipient email lookup (`GET /api/wallets/lookup`), `Idempotency-Key` rotation, **Retry Same Key** (`X-Idempotency-Replayed: true` replay log), and **422 Payload Tamper** live demos.
+- **SQL Statement Viewer & Audit Panel (`StatementTable.jsx`, `AdminAuditPanel.jsx`):** Rendered CTE + Window Function running-balance statements, date filtering, daily cashflow summaries, and `ADMIN`/`AUDITOR` trial-balance invariant verification.
+
 ---
 
 ## 🛠️ Current Tech Stack
@@ -81,6 +87,7 @@ This repository is built and maintained daily. Here is what has been architected
 - **Database:** MySQL 8.0 (InnoDB engine, strict foreign key constraints)
 - **Database Driver:** `mysql2/promise` with connection pooling
 - **Security:** `bcrypt`, `jsonwebtoken`, `cookie-parser`, `helmet`, `cors`, `dotenv`
+- **Frontend Client:** React 19, Vite, Axios, Lucide Icons
 - **Version Control:** Git & GitHub
 
 ---
@@ -109,14 +116,19 @@ npm test
 npm run test:integration
 npm run test:stress
 
-# 7. Start development server
+# 7. Start backend development server
+npm run dev
+
+# 8. Start frontend client (in a second terminal)
+cd client
+npm install
 npm run dev
 ```
 
 ---
 
-## 🔜 Next Milestone: Day 11
-- **Frontend Client (UI/UX):** Responsive PayShield dashboard displaying wallet balances, P2P transfer modal, statement viewer, and idempotency replay visualizer.
+## 🔜 Next Milestone: Day 12
+- **Docker & Environment Containerization:** `Dockerfile`, `docker-compose.yml` (Node app + MySQL 8.0), container networking, and persistent volumes.
 
 ---
 
