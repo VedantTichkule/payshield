@@ -1,20 +1,41 @@
-import app from './src/app.js';
-import { testConnection } from './src/config/db.js';
 import dotenv from 'dotenv';
+import app from './src/app.js';
+import pool, { testConnection } from './src/config/db.js';
+import logger from './src/utils/logger.js';
 
 dotenv.config();
 const PORT = process.env.PORT || 5000;
+
+let server;
+
 async function startServer() {
     try {
         await testConnection();
-        app.listen(PORT, () => {
-            console.log(`Payshield server is running on port ${PORT}`);
-            console.log(`Health check:http://localhost:${PORT}/health`);
+        server = app.listen(PORT, () => {
+            logger.info('PayShield server started', {
+                port: Number(PORT),
+                healthUrl: `http://localhost:${PORT}/health`
+            });
         });
     } catch (error) {
-        console.error('server startup is aborted due to DB connection failure');
+        logger.error('Server startup aborted due to DB connection failure', {
+            error: error.message
+        });
         process.exit(1);
     }
 }
+
+async function shutdown(signal) {
+    logger.info('Graceful shutdown initiated', { signal });
+    if (server) {
+        await new Promise((resolve) => server.close(resolve));
+    }
+    await pool.end();
+    logger.info('Database pool closed cleanly');
+    process.exit(0);
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 startServer();

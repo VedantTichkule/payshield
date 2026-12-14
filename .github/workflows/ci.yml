@@ -1,0 +1,102 @@
+name: PayShield CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-ci:
+    name: Backend Migrations, Unit, Integration & 50-Concurrent Stress Tests
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: payshield_dev
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pci_root_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      PORT: 5000
+      COOKIE_SECURE: false
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ci_root_password
+      DB_NAME: payshield_dev
+      JWT_ACCESS_SECRET: ci_access_secret_key_for_github_actions
+      JWT_REFRESH_SECRET: ci_refresh_secret_key_for_github_actions
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      BCRYPT_SALT_ROUNDS: 4
+      WEBHOOK_SECRET: ci_webhook_secret_key_for_github_actions
+      WEBHOOK_TOLERANCE_SECONDS: 300
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Run database migrations (and verify idempotency)
+        run: |
+          npm run migrate
+          npm run migrate
+
+      - name: Seed platform system accounts (and verify idempotency)
+        run: |
+          npm run seed
+          npm run seed
+
+      - name: Run unit & mocked-DB tests
+        run: npm test
+
+      - name: Run Day 8 & Day 9 integration tests
+        run: npm run test:integration
+
+      - name: Run 50-concurrent debit stress test
+        run: npm run test:stress
+
+  frontend-ci:
+    name: Frontend ESLint & Production Vite Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Lint React codebase
+        run: npm run lint
+
+      - name: Build production Vite bundle
+        run: npm run build
