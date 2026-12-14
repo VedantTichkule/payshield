@@ -1,24 +1,25 @@
 {
   "info": {
-    "name": "PayShield — Double-Entry Financial Ledger API",
-    "description": "Complete API collection covering Auth, Double-Entry Ledger, P2P Locking Transfers, Idempotency Keys, Top-Up Webhooks, and SQL Window Function Analytics.",
+    "_postman_id": "e9613be5-payshield-v1",
+    "name": "PayShield Double-Entry Ledger & Payment Engine",
+    "description": "Complete API collection covering Auth (JWT + refresh rotation), Double-Entry Wallets & Journal Entries, P2P Transfers with Pessimistic Locking & Idempotency-Key, Top-Up Intents & HMAC Webhooks, and SQL CTE/Window Function Analytics.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "baseUrl", "value": "http://localhost:8080" },
     { "key": "accessToken", "value": "" },
     { "key": "walletId", "value": "1" },
     { "key": "toWalletId", "value": "2" },
     { "key": "accountId", "value": "3" },
-    { "key": "topupRef", "value": "" },
-    { "key": "txRef", "value": "" }
+    { "key": "topupReferenceId", "value": "" },
+    { "key": "txReferenceId", "value": "" }
   ],
   "item": [
     {
-      "name": "System",
+      "name": "1. Health & Observability",
       "item": [
         {
-          "name": "Health Check (App + MySQL Readiness)",
+          "name": "Deep Health Check (DB SELECT 1)",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/health"
@@ -27,7 +28,7 @@
       ]
     },
     {
-      "name": "Auth & RBAC",
+      "name": "2. Auth & RBAC",
       "item": [
         {
           "name": "Register Customer",
@@ -36,9 +37,10 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "const json = pm.response.json();",
-                  "if (json?.data?.accessToken) pm.collectionVariables.set('accessToken', json.data.accessToken);"
-                ]
+                  "const res = pm.response.json();",
+                  "if (res?.data?.accessToken) pm.collectionVariables.set('accessToken', res.data.accessToken);"
+                ],
+                "type": "text/javascript"
               }
             }
           ],
@@ -59,9 +61,10 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "const json = pm.response.json();",
-                  "if (json?.data?.accessToken) pm.collectionVariables.set('accessToken', json.data.accessToken);"
-                ]
+                  "const res = pm.response.json();",
+                  "if (res?.data?.accessToken) pm.collectionVariables.set('accessToken', res.data.accessToken);"
+                ],
+                "type": "text/javascript"
               }
             }
           ],
@@ -76,14 +79,26 @@
           }
         },
         {
-          "name": "Refresh Access Token",
+          "name": "Refresh Access Token (Cookie Rotation)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res?.data?.accessToken) pm.collectionVariables.set('accessToken', res.data.accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/auth/refresh"
           }
         },
         {
-          "name": "Current User Profile",
+          "name": "Get Current User (/me)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
@@ -91,7 +106,7 @@
           }
         },
         {
-          "name": "Logout",
+          "name": "Logout (Revoke Refresh Token)",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/auth/logout"
@@ -100,19 +115,20 @@
       ]
     },
     {
-      "name": "Wallets & Double-Entry Ledger",
+      "name": "3. Wallets & Double-Entry Ledger",
       "item": [
         {
-          "name": "Open Currency Wallet (Creates Paired Liability Account)",
+          "name": "Open Wallet + Paired Liability Account",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "const json = pm.response.json();",
-                  "if (json?.data?.wallet?.id) pm.collectionVariables.set('walletId', String(json.data.wallet.id));",
-                  "if (json?.data?.account?.id) pm.collectionVariables.set('accountId', String(json.data.account.id));"
-                ]
+                  "const res = pm.response.json();",
+                  "if (res?.data?.wallet?.id) pm.collectionVariables.set('walletId', String(res.data.wallet.id));",
+                  "if (res?.data?.account?.id) pm.collectionVariables.set('accountId', String(res.data.account.id));"
+                ],
+                "type": "text/javascript"
               }
             }
           ],
@@ -122,15 +138,12 @@
               { "key": "Authorization", "value": "Bearer {{accessToken}}" },
               { "key": "Content-Type", "value": "application/json" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"currency\": \"USD\"\n}"
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"currency\": \"USD\"\n}" },
             "url": "{{baseUrl}}/api/ledger/wallets"
           }
         },
         {
-          "name": "List My Wallets & Balances",
+          "name": "List My Wallets & Live Balances",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
@@ -146,23 +159,23 @@
           }
         },
         {
-          "name": "Post Balanced Journal Entry (Admin)",
+          "name": "Post Balanced Journal Entry (Admin Only)",
           "request": {
             "method": "POST",
             "header": [
               { "key": "Authorization", "value": "Bearer {{accessToken}}" },
-              { "key": "Idempotency-Key", "value": "{{$guid}}" },
-              { "key": "Content-Type", "value": "application/json" }
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"description\": \"Platform cash deposit with fee\",\n  \"entries\": [\n    { \"accountId\": 1, \"direction\": \"debit\", \"amount\": \"100.0000\" },\n    { \"accountId\": 3, \"direction\": \"credit\", \"amount\": \"98.0000\" },\n    { \"accountId\": 2, \"direction\": \"credit\", \"amount\": \"2.0000\" }\n  ]\n}"
+              "raw": "{\n  \"description\": \"Platform funding deposit with fee\",\n  \"entries\": [\n    { \"accountId\": 1, \"direction\": \"debit\", \"amount\": \"100.0000\" },\n    { \"accountId\": 3, \"direction\": \"credit\", \"amount\": \"98.0000\" },\n    { \"accountId\": 2, \"direction\": \"credit\", \"amount\": \"2.0000\" }\n  ]\n}"
             },
             "url": "{{baseUrl}}/api/ledger/journal-entries"
           }
         },
         {
-          "name": "System Trial Balance Audit (Admin / Auditor)",
+          "name": "Get System Trial Balance (Admin/Auditor)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
@@ -172,18 +185,19 @@
       ]
     },
     {
-      "name": "Top-Ups & Transfers",
+      "name": "4. Top-Ups & HMAC Webhooks",
       "item": [
         {
-          "name": "Initiate Top-Up Intent",
+          "name": "Initiate Top-Up Intent (Idempotent)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "const json = pm.response.json();",
-                  "if (json?.data?.topupIntent?.referenceId) pm.collectionVariables.set('topupRef', json.data.topupIntent.referenceId);"
-                ]
+                  "const res = pm.response.json();",
+                  "if (res?.data?.topupIntent?.referenceId) pm.collectionVariables.set('topupReferenceId', res.data.topupIntent.referenceId);"
+                ],
+                "type": "text/javascript"
               }
             }
           ],
@@ -191,8 +205,8 @@
             "method": "POST",
             "header": [
               { "key": "Authorization", "value": "Bearer {{accessToken}}" },
-              { "key": "Idempotency-Key", "value": "{{$guid}}" },
-              { "key": "Content-Type", "value": "application/json" }
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
             ],
             "body": {
               "mode": "raw",
@@ -202,18 +216,15 @@
           }
         },
         {
-          "name": "Simulate Gateway Webhook Settlement (Dev Sandbox)",
+          "name": "Simulate Gateway Settlement (Dev Sandbox)",
           "request": {
             "method": "POST",
             "header": [
               { "key": "Authorization", "value": "Bearer {{accessToken}}" },
               { "key": "Content-Type", "value": "application/json" }
             ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"outcome\": \"succeeded\"\n}"
-            },
-            "url": "{{baseUrl}}/api/wallets/topups/{{topupRef}}/simulate"
+            "body": { "mode": "raw", "raw": "{\n  \"outcome\": \"succeeded\"\n}" },
+            "url": "{{baseUrl}}/api/wallets/topups/{{topupReferenceId}}/simulate"
           }
         },
         {
@@ -221,19 +232,33 @@
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
-            "url": "{{baseUrl}}/api/wallets/lookup?email=bob@payshield.dev&currency=USD"
+            "url": {
+              "raw": "{{baseUrl}}/api/wallets/lookup?email=bob@payshield.dev&currency=USD",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "wallets", "lookup"],
+              "query": [
+                { "key": "email", "value": "bob@payshield.dev" },
+                { "key": "currency", "value": "USD" }
+              ]
+            }
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "5. Idempotent P2P Transfers",
+      "item": [
         {
-          "name": "Peer-to-Peer Transfer (Locked + Idempotent)",
+          "name": "Transfer Funds (FOR UPDATE + Idempotency-Key)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "const json = pm.response.json();",
-                  "if (json?.data?.transaction?.reference_id) pm.collectionVariables.set('txRef', json.data.transaction.reference_id);"
-                ]
+                  "const res = pm.response.json();",
+                  "if (res?.data?.transaction?.reference_id) pm.collectionVariables.set('txReferenceId', res.data.transaction.reference_id);"
+                ],
+                "type": "text/javascript"
               }
             }
           ],
@@ -241,27 +266,43 @@
             "method": "POST",
             "header": [
               { "key": "Authorization", "value": "Bearer {{accessToken}}" },
-              { "key": "Idempotency-Key", "value": "{{$guid}}" },
-              { "key": "Content-Type", "value": "application/json" }
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fromWalletId\": {{walletId}},\n  \"toWalletId\": {{toWalletId}},\n  \"amount\": \"25.50\",\n  \"description\": \"Invoice settlement\"\n}"
+              "raw": "{\n  \"fromWalletId\": {{walletId}},\n  \"toWalletId\": {{toWalletId}},\n  \"amount\": \"25.00\",\n  \"description\": \"Invoice settlement\"\n}"
             },
             "url": "{{baseUrl}}/api/transfers"
+          }
+        },
+        {
+          "name": "Inspect Journal Transaction Legs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/ledger/transactions/{{txReferenceId}}"
           }
         }
       ]
     },
     {
-      "name": "Analytics & Statements",
+      "name": "6. SQL CTE & Window Function Analytics",
       "item": [
         {
-          "name": "Account Statement (CTE + Running Balance Window Function)",
+          "name": "Account Statement (Running Balance)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
-            "url": "{{baseUrl}}/api/analytics/accounts/{{accountId}}/statement?limit=20&offset=0"
+            "url": {
+              "raw": "{{baseUrl}}/api/analytics/accounts/{{accountId}}/statement?limit=25&offset=0",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "analytics", "accounts", "{{accountId}}", "statement"],
+              "query": [
+                { "key": "limit", "value": "25" },
+                { "key": "offset", "value": "0" }
+              ]
+            }
           }
         },
         {
@@ -273,11 +314,11 @@
           }
         },
         {
-          "name": "Platform Summary & SQL EXPLAIN Plan (Admin / Auditor)",
+          "name": "Platform Summary & SQL EXPLAIN Plan (Admin/Auditor)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
-            "url": "{{baseUrl}}/api/analytics/platform-summary"
+            "url": "{{baseUrl}}/api/analytics/platform-summary?explainAccountId={{accountId}}"
           }
         }
       ]

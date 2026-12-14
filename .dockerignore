@@ -1,11 +1,8 @@
 node_modules
-client
-tests
 .env
-.env.*
-!.env.example
 .git
 .gitignore
-.github
-docs
+client
+tests
 *.log
+README.md

@@ -1,34 +1,33 @@
-const isProduction = process.env.NODE_ENV === 'production';
+import winston from 'winston';
 
-function emit(level, message, meta = {}) {
-    if (isProduction) {
-        const entry = {
-            timestamp: new Date().toISOString(),
-            level,
-            service: 'payshield-ledger',
-            message,
-            ...meta
-        };
-        const stream = level === 'error' ? process.stderr : process.stdout;
-        stream.write(`${JSON.stringify(entry)}\n`);
-        return;
-    }
+const env = process.env.NODE_ENV || 'development';
+const isProduction = env === 'production';
 
-    const metaSuffix = Object.keys(meta).length > 0 ? ` ${JSON.stringify(meta)}` : '';
-    const line = `[${level.toUpperCase()}] ${message}${metaSuffix}`;
-    if (level === 'error') {
-        console.error(line);
-    } else {
-        console.log(line);
-    }
-}
+const productionFormat = winston.format.combine(
+    winston.format.timestamp(),
+    winston.format.errors({ stack: true }),
+    winston.format.json()
+);
 
-export const logger = {
-    info: (message, meta) => emit('info', message, meta),
-    warn: (message, meta) => emit('warn', message, meta),
-    error: (message, meta) => emit('error', message, meta),
-    morganStream: {
-        write: (message) => emit('info', 'http_request', { raw: message.trim() })
+const developmentFormat = winston.format.combine(
+    winston.format.colorize(),
+    winston.format.timestamp({ format: 'HH:mm:ss' }),
+    winston.format.printf(({ timestamp, level, message, ...meta }) => {
+        const metaStr = Object.keys(meta).length > 0 ? ` ${JSON.stringify(meta)}` : '';
+        return `${timestamp} [${level}]: ${message}${metaStr}`;
+    })
+);
+
+export const logger = winston.createLogger({
+    level: env === 'test' ? 'error' : process.env.LOG_LEVEL || 'info',
+    defaultMeta: { service: 'payshield-ledger' },
+    format: isProduction ? productionFormat : developmentFormat,
+    transports: [new winston.transports.Console()]
+});
+
+logger.morganStream = {
+    write: (message) => {
+        logger.info('http_request', { http: message.trim() });
     }
 };
 

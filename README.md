@@ -10,7 +10,7 @@ PayShield is a full-stack financial ledger and payment processing engine built w
 
 ```mermaid
 flowchart LR
-    UI["React 19 + Vite Client<br/>(Nginx Reverse Proxy :8080)"] -->|"/api/* & /health"| API["Express 5 API Gateway<br/>(Helmet, CORS, RawBody, Logger)"]
+    UI["React 19 + Vite Client<br/>(Nginx Reverse Proxy :8080)"] -->|"/api/* & /health"| API["Express 5 API Gateway<br/>(Helmet, CORS, RequestId, Winston)"]
     API --> AUTH["JWT + Refresh Rotation<br/>& RBAC Middleware"]
     API --> IDEM["Atomic Idempotency Layer<br/>(SHA-256 + Processing Lock)"]
     API --> WH["HMAC SHA-256 Webhook Guard<br/>(TimingSafe + Replay Window)"]
@@ -53,7 +53,7 @@ erDiagram
     }
     ACCOUNTS {
         bigint id PK
-        bigint wallet_id FK "NULL for system accounts"
+        bigint wallet_id FK
         varchar account_number UK
         enum type "Asset | Liability | Equity | Revenue | Expense"
     }
@@ -68,7 +68,7 @@ erDiagram
         bigint id PK
         bigint transaction_id FK
         bigint account_id FK
-        decimal amount "DECIMAL(18,4) > 0"
+        decimal amount "18,4 CHECK > 0"
         enum direction "debit | credit"
     }
     IDEMPOTENCY_KEYS {
@@ -97,116 +97,101 @@ erDiagram
 
 ---
 
-## 🔐 Core Engineering Guarantees
+## ⚙️ Core Engineering Guarantees
 
-1. **Immutable Double-Entry Accounting (`003_ledger_constraints.sql`, `ledger.service.js`, `money.js`)**
-   - Every transaction enforces $\sum \text{Debits} \equiv \sum \text{Credits}$ using exact `BigInt` scaled units ($10^{-4}$ matching MySQL `DECIMAL(18,4)`), eliminating IEEE-754 floating-point drift (`0.1 + 0.2 === 0.3000`).
-   - Database-level `CHECK (amount > 0)` plus `BEFORE UPDATE` and `BEFORE DELETE` triggers make `ledger_entries` strictly append-only.
-   - Customer wallets store zero mutable balance columns; balances are derived exclusively from posted ledger entries using accounting normal balances (`Asset`/`Expense` = Debits − Credits; `Liability`/`Equity`/`Revenue` = Credits − Debits).
-
-2. **Deadlock-Free Pessimistic Concurrency (`transfer.service.js`)**
-   - Uses `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` paired with `SELECT ... FOR UPDATE` so waiting transactions always observe newly committed balances rather than stale `REPEATABLE READ` MVCC snapshots.
-   - Locks wallets and paired accounts in **deterministic ascending ID order** (`ORDER BY id ASC`) to prevent AB-BA deadlocks under concurrent bidirectional transfers.
-
-3. **Atomic HTTP Idempotency (`idempotency.middleware.js`, `004_idempotency_keys.sql`)**
-   - Scopes keys uniquely to `(user_id, method, path, idempotency_key)` with canonicalized SHA-256 payload hashing.
-   - Handles concurrent duplicate requests (`409 Conflict` + `Retry-After: 1`), payload mismatches (`422`), cached replays (`X-Idempotency-Replayed: true`), and `5xx` lock release for safe retries.
-
-4. **Signed Webhook Settlement (`webhookSignature.js`, `webhook.service.js`)**
-   - Captures exact UTF-8 `req.rawBody` bytes before JSON parsing, verifies `X-PayShield-Signature: t=<unix>,v1=<hex>` using `crypto.timingSafeEqual` and a timestamp tolerance window, and deduplicates `event_id` inside MySQL transactions.
-
-5. **SQL CTE & Window Function Analytics (`analytics.repository.js`, `006_analytics_indexes.sql`)**
-   - Computes historically accurate `running_balance` across date filters and pagination via `SUM(signed_amount) OVER (ORDER BY posted_at ASC, entry_id ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)` backed by composite B-Tree indexes.
-
-6. **Auth, RBAC & Production Observability**
-   - `bcrypt` (12 salt rounds), forced `CUSTOMER` signup role, short-lived Bearer JWTs (`15m`), `httpOnly` `SameSite=Strict` refresh cookies (`7d`) with atomic SHA-256 rotation + reuse detection, structured JSON logs (`logger.js`), live MySQL `/health` readiness checks, and graceful `SIGTERM`/`SIGINT` shutdown.
+1. **Zero Floating-Point Drift ([money.js](file:///d:/Project/payshield/src/utils/money.js)):** All `DECIMAL(18,4)` arithmetic converts to scaled `BigInt` minor units ($10^4$) so `0.1 + 0.2 === 0.3000` holds across arbitrary totals.
+2. **Append-Only Ledger Immutability ([003_ledger_constraints.sql](file:///d:/Project/payshield/src/migrations/003_ledger_constraints.sql)):** `BEFORE UPDATE` and `BEFORE DELETE` triggers raise `SQLSTATE '45000'` to prevent tampering, paired with `CHECK (amount > 0)` and service-layer $\sum \text{Debits} \equiv \sum \text{Credits}$ validation.
+3. **Race-Condition & Deadlock Elimination ([transfer.service.js](file:///d:/Project/payshield/src/services/transfer.service.js)):** Acquires exclusive `SELECT ... FOR UPDATE` row locks in deterministic ascending ID order (`ORDER BY id ASC`) under `SET TRANSACTION ISOLATION LEVEL READ COMMITTED`, eliminating overdrafts and AB-BA deadlocks across 50 concurrent debit requests.
+4. **Atomic Idempotency Middleware ([idempotency.middleware.js](file:///d:/Project/payshield/src/middleware/idempotency.middleware.js)):** Scoped unique lock (`(user_id, method, path, idempotency_key)`), canonical SHA-256 payload mismatch rejection (`422`), `409 Conflict` in-flight gating, cached replay (`X-Idempotency-Replayed: true`), and `5xx` retry unlocking.
+5. **HMAC SHA-256 Webhook Security ([webhookSignature.js](file:///d:/Project/payshield/src/utils/webhookSignature.js), [webhook.service.js](file:///d:/Project/payshield/src/services/webhook.service.js)):** Preserves raw UTF-8 buffers (`req.rawBody`), enforces timestamp replay windows, compares signatures with `crypto.timingSafeEqual`, and deduplicates gateway `event_id`s inside MySQL transactions.
+6. **SQL CTEs & Window Function Analytics ([analytics.repository.js](file:///d:/Project/payshield/src/repositories/analytics.repository.js)):** Computes cumulative running balances via `SUM(signed_amount) OVER (ORDER BY posted_at ASC, entry_id ASC)` before date-range filtering, backed by composite B-Tree indexes.
+7. **Production Observability ([logger.js](file:///d:/Project/payshield/src/utils/logger.js), [app.js](file:///d:/Project/payshield/src/app.js), [server.js](file:///d:/Project/payshield/server.js)):** Structured JSON logs via Winston + Morgan piped with `X-Request-Id` correlation headers, DB-verified `/health` readiness checks, and graceful `SIGTERM`/`SIGINT` shutdown.
 
 ---
 
 ## 📡 API Reference
 
-Postman v2.1 Collection: [docs/postman_collection.json](file:///d:/Project/payshield/docs/postman_collection.json)
-
-| Domain | Method & Endpoint | Auth / Guard | Purpose |
+| Group | Method & Endpoint | Auth / Guard | Purpose |
 | :--- | :--- | :--- | :--- |
-| **System** | `GET /health` | Public | Live MySQL `SELECT 1` readiness & uptime check |
-| **Auth** | `POST /api/auth/register`, `login`, `refresh`, `logout` | Public / Cookie | Registration, login, atomic refresh rotation, logout |
-| **Auth** | `GET /api/auth/me`, `GET /api/auth/audit-check` | Bearer / RBAC | Profile lookup & `ADMIN`/`AUDITOR` role guard |
-| **Ledger** | `POST /api/ledger/wallets`, `GET /api/ledger/wallets` | Bearer | Open currency wallet + paired `Liability` account & balances |
-| **Ledger** | `GET /api/ledger/accounts/:accountId/balance` | Bearer + Owner | Live normal-balance breakdown (IDOR-protected) |
-| **Ledger** | `POST /api/ledger/journal-entries` | `ADMIN` + Optional Idempotency | Multi-leg balanced journal entry posting |
-| **Ledger** | `GET /api/ledger/transactions/:referenceId` | Bearer + Owner | Inspect transaction header and all debit/credit legs |
-| **Ledger** | `GET /api/ledger/trial-balance`, `/accounts/system` | `ADMIN` / `AUDITOR` | System-wide $\sum \text{Debits} \equiv \sum \text{Credits}$ audit |
-| **Transfers** | `POST /api/transfers` | Bearer + `Idempotency-Key` | P2P locked wallet transfer (`FOR UPDATE` + `2PL`) |
-| **Top-Ups** | `POST /api/wallets/topup`, `GET /api/wallets/topups` | Bearer + `Idempotency-Key` | Initiate & track virtual wallet top-up intents |
-| **Top-Ups** | `GET /api/wallets/lookup?email=&currency=` | Bearer | Resolve recipient wallet ID safely by email |
-| **Webhooks** | `POST /api/webhooks/payment-gateway` | HMAC `X-PayShield-Signature` | Settle/fail top-up intents with replay deduplication |
-| **Top-Ups (Dev)** | `POST /api/wallets/topups/:referenceId/simulate` | Bearer (Non-Prod) | Sign & dispatch sandbox webhook for UI testing |
-| **Analytics** | `GET /api/analytics/accounts/:accountId/statement` | Bearer + Owner | Paginated CTE + Window Function statement |
-| **Analytics** | `GET /api/analytics/accounts/:accountId/daily-summary` | Bearer + Owner | Daily cashflow & cumulative EOD balance |
-| **Analytics** | `GET /api/analytics/platform-summary` | `ADMIN` / `AUDITOR` | Account-type rollup + live SQL `EXPLAIN` plan |
+| **Health** | `GET /health` | Public | Verifies MySQL connectivity (`SELECT 1`), uptime, `503` on outage |
+| **Auth** | `POST /api/auth/register` | Public | Salted `bcrypt` signup (`CUSTOMER` role), issues JWT + `httpOnly` cookie |
+| **Auth** | `POST /api/auth/login` | Public | Verifies credentials without user enumeration |
+| **Auth** | `POST /api/auth/refresh` | Refresh Cookie | Atomic refresh rotation + stolen-token reuse revocation |
+| **Auth** | `POST /api/auth/logout` / `GET /api/auth/me` | Cookie / Bearer | Revokes refresh token / returns profile |
+| **Ledger** | `POST /api/ledger/wallets` | Bearer | Opens currency wallet + paired `Liability` ledger account |
+| **Ledger** | `GET /api/ledger/wallets` | Bearer | Lists user wallets with live derived balances |
+| **Ledger** | `GET /api/ledger/accounts/:accountId/balance` | Bearer (Owner / Admin) | Normal-balance summary (`debits`, `credits`, `balance`) |
+| **Ledger** | `POST /api/ledger/journal-entries` | `ADMIN` + Optional Idemp. | Posts balanced multi-leg double-entry transactions |
+| **Ledger** | `GET /api/ledger/transactions/:referenceId` | Bearer (Owner / Admin) | Inspects transaction header + immutable debit/credit legs |
+| **Ledger** | `GET /api/ledger/trial-balance` | `ADMIN`, `AUDITOR` | System-wide proof that $\sum \text{Debits} \equiv \sum \text{Credits}$ |
+| **Transfers** | `POST /api/transfers` | Bearer + `Idempotency-Key` | P2P transfer with `FOR UPDATE` locking and atomic replay |
+| **Top-Ups** | `POST /api/wallets/topup` | Bearer + `Idempotency-Key` | Creates pending virtual top-up intent |
+| **Top-Ups** | `GET /api/wallets/lookup?email=&currency=` | Bearer | Resolves recipient wallet ID without exposing balances |
+| **Top-Ups** | `POST /api/wallets/topups/:referenceId/simulate` | Bearer (Dev Only) | Signs and triggers mock gateway settlement webhook |
+| **Webhooks** | `POST /api/webhooks/payment-gateway` | `X-PayShield-Signature` | Verifies HMAC + timestamp window, deduplicates & credits wallet |
+| **Analytics** | `GET /api/analytics/accounts/:id/statement` | Bearer (Owner / Admin) | CTE + Window Function running-balance statement & period totals |
+| **Analytics** | `GET /api/analytics/accounts/:id/daily-summary` | Bearer (Owner / Admin) | Daily cashflow credits/debits + EOD cumulative balance |
+| **Analytics** | `GET /api/analytics/platform-summary` | `ADMIN`, `AUDITOR` | Account-type rollup + SQL `EXPLAIN` query plan |
+
+Import [docs/postman_collection.json](file:///d:/Project/payshield/docs/postman_collection.json) into Postman for ready-to-run requests with automatic JWT capture.
 
 ---
 
-## 🐳 Running with Docker Compose (Recommended)
+## 🛠️ Tech Stack
 
-Runs **MySQL 8.0**, **PayShield Backend (`:5000`, auto-migrated & seeded)**, and **React Frontend via Nginx (`:8080`, proxying `/api/*`)** in one command:
+- **Backend:** Node.js 22 (ESM), Express 5, `mysql2/promise` (InnoDB)
+- **Security & Observability:** `bcrypt`, `jsonwebtoken`, `cookie-parser`, `helmet`, `cors`, `winston`, `morgan`, `X-Request-Id`
+- **Frontend:** React 19, Vite 8, Axios, Lucide Icons, Nginx 1.27 Alpine
+- **Testing & Quality:** Node native `node --test` (unit + mocked DB + live integration + 50-concurrent stress), ESLint 10
+- **DevOps & CI/CD:** Docker, Docker Compose, GitHub Actions (`.github/workflows/ci.yml`)
 
+---
+
+## 🚀 Quickstart
+
+### Option 1: Docker Compose (Recommended — Zero Local Setup)
 ```bash
 git clone https://github.com/VedantTichkule/payshield.git
 cd payshield
-docker compose up --build
+docker compose up -d --build
 ```
+- **App UI (Nginx Reverse Proxy):** `http://localhost:8080`
+- **API & Health Check:** `http://localhost:8080/health` (or `http://localhost:5000/health`)
 
-- **Frontend UI:** `http://localhost:8080`
-- **Backend Health:** `http://localhost:5000/health` (also proxied at `http://localhost:8080/health`)
-
----
-
-## 💻 Running Locally (Development)
-
+### Option 2: Local Development (MySQL 8.0 + Node 22)
 ```bash
-# 1. Install backend dependencies & configure .env
-npm install
 cp .env.example .env
-
-# 2. Run idempotent migrations & seed system accounts
+npm install
 npm run migrate
 npm run seed
-
-# 3. Start backend server (:5000)
 npm run dev
-
-# 4. In a second terminal, start React + Vite client (:5173)
+```
+In a second terminal for the React client:
+```bash
 cd client
 npm install
 npm run dev
 ```
 
----
-
-## 🧪 Automated Testing & CI Pipeline
-
-GitHub Actions ([.github/workflows/ci.yml](file:///d:/Project/payshield/.github/workflows/ci.yml)) spins up `mysql:8.0` and verifies every layer on push/PR:
-
+### Automated Tests & Concurrency Stress Suite
 ```bash
-# 1. Unit & mocked-DB tests (money math, HMAC signatures, lock ordering, rollback isolation)
-npm test
-
-# 2. Live HTTP + MySQL integration suite (top-ups, webhooks, CORS, CTE/window statements)
-npm run test:integration
-
-# 3. Concurrency stress test (50 simultaneous $10 debits against a $200 balance -> 20 pass, 30 fail, 0 overdraft)
-npm run test:stress
-
-# 4. Frontend ESLint & Vite production build
-cd client && npm run lint && npm run build
+npm run lint              # Backend ESLint check
+npm test                  # 14 fast unit & mocked-DB tests
+npm run test:integration  # Live HTTP + MySQL Day 8 & Day 9 tests
+npm run test:stress       # 50 simultaneous $10 debits against a $200 balance
 ```
 
+See [deploy/DEPLOYMENT.md](file:///d:/Project/payshield/deploy/DEPLOYMENT.md) and [deploy/nginx.prod.conf](file:///d:/Project/payshield/deploy/nginx.prod.conf) for AWS EC2 / TLS production deployment instructions.
+
 ---
 
-## 🏁 Sprint Completion (Days 1–16)
-All 16 milestones completed: Architecture & Schema (Day 1) $\rightarrow$ Git Workflow (Day 2) $\rightarrow$ Repositories & Seeding (Day 3) $\rightarrow$ Auth & Refresh Rotation (Day 4) $\rightarrow$ Double-Entry Ledger Core (Day 5) $\rightarrow$ Pessimistic Locking Transfers (Day 6) $\rightarrow$ Atomic Idempotency (Day 7) $\rightarrow$ Wallet Top-Ups & HMAC Webhooks (Day 8) $\rightarrow$ CTE & Window Function Analytics (Day 9) $\rightarrow$ Testing Pyramid & 50-Concurrent Stress Test (Day 10) $\rightarrow$ React Dashboard & Idempotency Visualizer (Day 11) $\rightarrow$ Docker & Nginx Containerization (Day 12) $\rightarrow$ GitHub Actions CI/CD (Day 13) $\rightarrow$ Production Observability & Health Checks (Day 14) $\rightarrow$ Architecture/ER Docs & Postman Collection (Day 15) $\rightarrow$ Resume & Interview Readiness (Day 16).
+## 📅 16-Day Engineering Milestone Log
+
+- **Days 1–3:** Architecture, double-entry MySQL schema, Git workflow, dual-mode repositories (`connection = pool`), and idempotent seeding.
+- **Days 4–5:** Salted `bcrypt`, JWT + atomic refresh rotation with reuse detection, RBAC, scaled `BigInt` math (`DECIMAL 18,4`), immutability triggers, and trial balance audit.
+- **Days 6–7:** P2P transfers under `READ COMMITTED` + ordered `SELECT ... FOR UPDATE` locks, atomic HTTP `Idempotency-Key` middleware, and payload-mismatch blocking.
+- **Days 8–10:** Two-step top-ups, constant-time HMAC SHA-256 webhooks, SQL CTE/Window Function statements, unit/mocked-DB/integration tests, and 50-concurrent stress verification.
+- **Days 11–16:** React 19 dashboard + Idempotency Visualizer, multi-stage Docker + Compose + Nginx proxy, GitHub Actions CI, structured Winston JSON logging + graceful shutdown, Postman collection, and deployment/interview docs.
 
 ---
 

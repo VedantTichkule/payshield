@@ -1,4 +1,5 @@
-import express from "express";
+import crypto from 'crypto';
+import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -19,6 +20,7 @@ const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000,http:/
     .filter(Boolean);
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(cors({
     origin(origin, callback) {
@@ -28,9 +30,17 @@ app.use(cors({
         return callback(null, false);
     },
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-PayShield-Signature'],
-    exposedHeaders: ['X-Idempotency-Replayed', 'Retry-After']
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-PayShield-Signature', 'X-Request-Id'],
+    exposedHeaders: ['X-Idempotency-Replayed', 'Retry-After', 'X-Request-Id']
 }));
+
+app.use((req, res, next) => {
+    const requestId = req.get('X-Request-Id') || crypto.randomUUID();
+    req.requestId = requestId;
+    res.set('X-Request-Id', requestId);
+    next();
+});
+
 // Preserve raw UTF-8 payload buffer for constant-time HMAC webhook verification
 app.use(express.json({
     verify: (req, res, buf) => {
@@ -38,9 +48,11 @@ app.use(express.json({
     }
 }));
 app.use(cookieParser());
+
+morgan.token('request-id', (req) => req.requestId || '-');
 app.use(
-    morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
-        stream: process.env.NODE_ENV === 'production' ? logger.morganStream : undefined
+    morgan(':request-id :method :url :status :res[content-length] - :response-time ms', {
+        stream: logger.morganStream
     })
 );
 
@@ -49,18 +61,18 @@ app.get('/health', async (req, res) => {
         await pool.query('SELECT 1');
         return res.status(200).json({
             status: 'healthy',
-            service: 'PayShield Ledger Engine',
             database: 'connected',
-            uptimeSeconds: Math.round(process.uptime()),
-            timestamp: new Date().toISOString()
+            uptimeSeconds: Math.floor(process.uptime()),
+            timestamp: new Date().toISOString(),
+            service: 'PayShield Ledger Engine'
         });
     } catch (error) {
-        logger.error('Health check failed', { error: error.message });
+        logger.error('Health check failed', { requestId: req.requestId, error: error.message });
         return res.status(503).json({
             status: 'unhealthy',
-            service: 'PayShield Ledger Engine',
             database: 'disconnected',
-            timestamp: new Date().toISOString()
+            timestamp: new Date().toISOString(),
+            service: 'PayShield Ledger Engine'
         });
     }
 });
@@ -72,4 +84,5 @@ app.use('/api/wallets', topupRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use(errorHandler);
+
 export default app;

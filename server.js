@@ -14,6 +14,7 @@ async function startServer() {
         server = app.listen(PORT, () => {
             logger.info('PayShield server started', {
                 port: Number(PORT),
+                env: process.env.NODE_ENV || 'development',
                 healthUrl: `http://localhost:${PORT}/health`
             });
         });

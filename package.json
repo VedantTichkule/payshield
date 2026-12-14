@@ -9,7 +9,8 @@
     "test:integration": "node --test tests/integration/*.test.js",
     "test:stress": "node tests/stress/concurrency50.stress.js",
     "migrate": "node src/config/migrate.js",
-    "seed": "node src/config/seed.js"
+    "seed": "node src/config/seed.js",
+    "lint": "eslint ."
   },
   "keywords": [
     "fintech",
